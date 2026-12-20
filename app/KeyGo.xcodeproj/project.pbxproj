@@ -1,0 +1,163 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        A00000000000000000000001 = {
+            isa = PBXProject;
+            buildConfigurationList = A00000000000000000000008;
+            compatibilityVersion = "Xcode 16.0";
+            developmentRegion = zh_CN;
+            knownRegions = (zh_CN, Base);
+            mainGroup = A00000000000000000000002;
+            productRefGroup = A00000000000000000000004;
+            packageReferences = (A00000000000000000000010);
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (A00000000000000000000006);
+        };
+        A00000000000000000000002 = {
+            isa = PBXGroup;
+            children = (A00000000000000000000003, A00000000000000000000004);
+            sourceTree = "<group>";
+        };
+        A00000000000000000000003 = {
+            isa = PBXFileSystemSynchronizedRootGroup;
+            exceptions = (A0000000000000000000000D);
+            path = KeyGo;
+            sourceTree = "<group>";
+        };
+        A00000000000000000000004 = {
+            isa = PBXGroup;
+            children = (A00000000000000000000005);
+            name = Products;
+            sourceTree = "<group>";
+        };
+        A00000000000000000000005 = {
+            isa = PBXFileReference;
+            explicitFileType = wrapper.application;
+            path = KeyGo.app;
+            sourceTree = BUILT_PRODUCTS_DIR;
+        };
+        A00000000000000000000006 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A00000000000000000000009;
+            buildPhases = (A00000000000000000000007, A00000000000000000000013, A0000000000000000000000F);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (A00000000000000000000003);
+            name = KeyGo;
+            packageProductDependencies = (A00000000000000000000011);
+            productName = KeyGo;
+            productReference = A00000000000000000000005;
+            productType = "com.apple.product-type.application";
+        };
+        A00000000000000000000007 = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A00000000000000000000008 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A0000000000000000000000A, A0000000000000000000000B);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        A00000000000000000000009 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A0000000000000000000000C, A0000000000000000000000E);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        A0000000000000000000000A = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                SUPPORTED_PLATFORMS = macosx;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                SDKROOT = macosx;
+                SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+            };
+            name = Debug;
+        };
+        A0000000000000000000000B = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                SUPPORTED_PLATFORMS = macosx;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                SDKROOT = macosx;
+                SWIFT_COMPILATION_MODE = wholemodule;
+            };
+            name = Release;
+        };
+        A0000000000000000000000C = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_IDENTITY = "-";
+                CODE_SIGN_STYLE = Manual;
+                CURRENT_PROJECT_VERSION = 7;
+                INFOPLIST_FILE = KeyGo/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+                MARKETING_VERSION = 1.5;
+                PRODUCT_BUNDLE_IDENTIFIER = com.sampoy.keygo;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SWIFT_APPROACHABLE_CONCURRENCY = YES;
+                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+                SWIFT_VERSION = 6.0;
+            };
+            name = Debug;
+        };
+        A0000000000000000000000D = {
+            isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+            membershipExceptions = (Info.plist);
+            target = A00000000000000000000006;
+        };
+        A0000000000000000000000E = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_IDENTITY = "-";
+                CODE_SIGN_STYLE = Manual;
+                CURRENT_PROJECT_VERSION = 7;
+                INFOPLIST_FILE = KeyGo/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+                MARKETING_VERSION = 1.5;
+                PRODUCT_BUNDLE_IDENTIFIER = com.sampoy.keygo;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SWIFT_APPROACHABLE_CONCURRENCY = YES;
+                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+                SWIFT_VERSION = 6.0;
+            };
+            name = Release;
+        };
+        A0000000000000000000000F = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A00000000000000000000010 = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/sparkle-project/Sparkle";
+            requirement = { kind = exactVersion; version = 2.10.0; };
+        };
+        A00000000000000000000011 = {
+            isa = XCSwiftPackageProductDependency;
+            package = A00000000000000000000010;
+            productName = Sparkle;
+        };
+        A00000000000000000000012 = {
+            isa = PBXBuildFile;
+            productRef = A00000000000000000000011;
+        };
+        A00000000000000000000013 = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A00000000000000000000012);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+    };
+    rootObject = A00000000000000000000001;
+}

@@ -1,0 +1,14 @@
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/app/
+/app/*
+!/app/.gitignore
+!/app/KeyGo/
+!/app/KeyGo.xcodeproj/
+!/docs/
+/docs/*
+!/docs/screenshots/
+**/xcuserdata/
+.DS_Store
