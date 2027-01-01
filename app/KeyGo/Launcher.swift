@@ -8,7 +8,7 @@ struct LauncherSearchOutcome {
 }
 
 final class LauncherPanel: NSPanel, NSWindowDelegate {
-    var onSubmit: ((Configuration.Match) -> Void)?
+    var onSubmit: ((Configuration.Match, String) -> Void)?
     var matches: ((String, UUID?) -> LauncherSearchOutcome)?
     var onPresent: (() -> Void)?
     var onDismiss: (() -> Void)?
@@ -65,13 +65,13 @@ final class LauncherPanel: NSPanel, NSWindowDelegate {
 
         let inputFont = NSFont.systemFont(ofSize: 27)
         input.placeholderAttributedString = NSAttributedString(
-            string: "输入别名、应用、文件夹或搜索词",
+            string: "输入指令、应用、文件夹或搜索词",
             attributes: [
                 .font: inputFont,
                 .foregroundColor: NSColor(srgbRed: 0.35, green: 0.33, blue: 0.41, alpha: 1)
             ]
         )
-        input.setAccessibilityLabel("别名或搜索关键词")
+        input.setAccessibilityLabel("指令或搜索关键词")
         input.font = inputFont
         input.isBordered = false
         input.drawsBackground = false
@@ -276,7 +276,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate {
     @objc private func submit() {
         guard !editor.hasMarkedText(), !editor.isHandlingMarkedKey, !searchingApps else { return }
         if results.indices.contains(selection) {
-            onSubmit?(results[selection])
+            onSubmit?(results[selection], input.currentEditor()?.string ?? input.stringValue)
         } else if !(input.currentEditor()?.string ?? input.stringValue).trimmed.isEmpty {
             showError("未找到匹配项。")
         }

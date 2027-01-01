@@ -9,6 +9,48 @@ nonisolated struct FolderResult: Sendable, Equatable {
     let depth: Int
 }
 
+nonisolated enum FolderScope {
+    static let home = FileManager.default.homeDirectoryForCurrentUser.path
+    static let cloud = home + "/Library/Mobile Documents/com~apple~CloudDocs"
+
+    static func paths(_ values: [String]) -> Set<String> {
+        Set(values.compactMap { value in
+            let path = (value as NSString).expandingTildeInPath
+            guard path.hasPrefix("/") else { return nil }
+            return URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path
+        })
+    }
+
+    // mdfind -0 may split a UTF-8 path across reads.
+    static func readMatches(_ input: FileHandle, roots: [String], limit: Int = .max,
+                            visit: (String) -> Void) -> Int {
+        defer { try? input.close() }
+        var pending = Data()
+        var count = 0
+        while true {
+            let chunk = input.availableData
+            if chunk.isEmpty { return count }
+            pending.append(chunk)
+            while let end = pending.firstIndex(of: 0) {
+                let path = String(data: pending[..<end], encoding: .utf8)
+                pending.removeSubrange(...end)
+                guard let path, roots.contains(where: {
+                    !FolderSearch.shouldExclude(path: path, homePath: $0)
+                }) else { continue }
+                visit(path)
+                count += 1
+                if count == limit { return count }
+            }
+        }
+    }
+
+    static func merged(_ paths: Set<String>) -> Set<String> {
+        paths.filter { path in
+            !paths.contains { !FolderSearch.shouldExclude(path: path, homePath: $0) }
+        }
+    }
+}
+
 final class FolderSearch {
     var onUpdate: (() -> Void)?
 
@@ -17,8 +59,7 @@ final class FolderSearch {
     private(set) var results: [FolderResult] = []
 
     private var debounceTask: Task<Void, Never>?
-    private var query: NSMetadataQuery?
-    private var gatherObserver: NSObjectProtocol?
+    private var process: Process?
 
     private static let maxRawInspectCount = 2_000
     private static let maxResults = 15
@@ -47,15 +88,19 @@ final class FolderSearch {
         return trimmed.unicodeScalars.contains { !$0.isASCII }
     }
 
-    func search(_ rawQuery: String) {
+    private var roots: [String] = []
+    private var timeout: Task<Void, Never>?
+
+    func search(_ rawQuery: String, roots: [String]) {
         let trimmed = rawQuery.trimmed
-        guard trimmed != activeQuery else { return }
+        guard trimmed != activeQuery || self.roots != roots else { return }
 
         stopActiveQuery()
+        self.roots = roots
         activeQuery = trimmed
         results = []
 
-        guard Self.shouldSearch(trimmed) else {
+        guard !roots.isEmpty, Self.shouldSearch(trimmed) else {
             isSearching = false
             return
         }
@@ -80,54 +125,55 @@ final class FolderSearch {
     }
 
     private func stopActiveQuery() {
+        timeout?.cancel()
+        timeout = nil
         debounceTask?.cancel()
         debounceTask = nil
-        if let gatherObserver {
-            NotificationCenter.default.removeObserver(gatherObserver)
-            self.gatherObserver = nil
-        }
-        if let query {
-            query.disableUpdates()
-            query.stop()
-            self.query = nil
-        }
+        if let process, process.isRunning { process.terminate() }
+        process = nil
     }
 
     private func startMetadataQuery(for term: String) {
-        let metadataQuery = NSMetadataQuery()
         let pattern = "*" + Self.escapeWildcards(term) + "*"
-        let typePredicate = NSPredicate(format: "%K == %@", NSMetadataItemContentTypeKey, "public.folder")
-        let fsNamePredicate = NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, pattern)
-        let displayNamePredicate = NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemDisplayNameKey, pattern)
-        let namePredicate = NSCompoundPredicate(orPredicateWithSubpredicates: [fsNamePredicate, displayNamePredicate])
-        metadataQuery.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [typePredicate, namePredicate])
-        metadataQuery.searchScopes = [NSMetadataQueryUserHomeScope]
-
-        query = metadataQuery
-        gatherObserver = NotificationCenter.default.addObserver(
-            forName: .NSMetadataQueryDidFinishGathering,
-            object: metadataQuery,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.finishGathering(for: term)
-            }
-        }
-
-        if !metadataQuery.start() {
-            stopActiveQuery()
+        let predicate = #"kMDItemContentType == "public.folder" && (kMDItemFSName == "\#(pattern)"cd || kMDItemDisplayName == "\#(pattern)"cd)"#
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        task.arguments = ["-0"] + roots.flatMap { ["-onlyin", $0] } + [predicate]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        do { try task.run() } catch {
             isSearching = false
             onUpdate?()
+            return
+        }
+        process = task
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            guard let self, self.process === task else { return }
+            self.stopActiveQuery()
+            self.isSearching = false
+            self.onUpdate?()
+        }
+        let limit = Self.maxRawInspectCount
+        let scopes = roots
+        Task { [weak self] in
+            let paths = await Task.detached(priority: .userInitiated) {
+                var matches: [String] = []
+                _ = FolderScope.readMatches(pipe.fileHandleForReading, roots: scopes, limit: limit) {
+                    matches.append($0)
+                }
+                return matches
+            }.value
+            guard let self, self.process === task else { return }
+            self.finishGathering(for: term, paths: paths)
         }
     }
 
-    private func finishGathering(for term: String) {
-        guard activeQuery == term, let metadataQuery = query else { return }
-        metadataQuery.disableUpdates()
-
+    private func finishGathering(for term: String, paths: [String]) {
         let homePath = FileManager.default.homeDirectoryForCurrentUser.path
         let searchKey = term.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-        let count = min(metadataQuery.resultCount, Self.maxRawInspectCount)
+        let count = paths.count
 
         struct Candidate {
             let path: String
@@ -141,18 +187,15 @@ final class FolderSearch {
         candidates.reserveCapacity(min(count, 128))
         var seenPaths = Set<String>()
 
-        for index in 0 ..< count {
-            guard let item = metadataQuery.result(at: index) as? NSMetadataItem,
-                  let path = item.value(forAttribute: NSMetadataItemPathKey) as? String,
-                  seenPaths.insert(path).inserted,
-                  !Self.shouldExclude(path: path, homePath: homePath) else { continue }
+        for path in paths {
+            guard seenPaths.insert(path).inserted,
+                  let root = roots.first(where: { !Self.shouldExclude(path: path, homePath: $0) }) else { continue }
 
             let url = URL(fileURLWithPath: path)
             let fsName = url.lastPathComponent
-            let displayName = (item.value(forAttribute: NSMetadataItemDisplayNameKey) as? String)
-                .flatMap { $0.trimmed.isEmpty ? nil : $0 } ?? fsName
+            let displayName = FileManager.default.displayName(atPath: path)
             guard let rank = Self.rank(names: [fsName, displayName], searchKey: searchKey) else { continue }
-            let depth = Self.relativeDepth(of: path, homePath: homePath)
+            let depth = Self.relativeDepth(of: path, homePath: root)
             candidates.append(Candidate(path: path, name: displayName, fsName: fsName, rank: rank, depth: depth))
         }
 
@@ -195,7 +238,7 @@ final class FolderSearch {
         var escaped = ""
         escaped.reserveCapacity(input.count)
         for character in input {
-            if character == "\\" || character == "*" || character == "?" {
+            if character == "\"" || character == "\\" || character == "*" || character == "?" {
                 escaped.append("\\")
             }
             escaped.append(character)
@@ -211,11 +254,11 @@ final class FolderSearch {
         let components = relative.split(separator: "/").map(String.init)
         guard !components.isEmpty else { return true }
 
-        if components.first == "Library" {
-            let isCloudDocs = components.count >= 4
-                && components[1] == "Mobile Documents"
-                && components[2] == "com~apple~CloudDocs"
-            if !isCloudDocs { return true }
+        if normalizedHome == FolderScope.home, components.first == "Library" { return true }
+        // iCloud is opt-in even when a broader ancestor is selected.
+        let cloud = FolderScope.cloud
+        if path == cloud || path.hasPrefix(cloud + "/") {
+            guard normalizedHome == cloud || normalizedHome.hasPrefix(cloud + "/") else { return true }
         }
 
         if components.contains(where: { $0.hasPrefix(".") }) {

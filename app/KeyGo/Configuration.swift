@@ -4,11 +4,19 @@ import Observation
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case app, web, search, folder
     var id: Self { self }
+    var icon: String {
+        switch self {
+        case .app: "square.grid.2x2"
+        case .folder: "folder"
+        case .web: "globe"
+        case .search: "magnifyingglass"
+        }
+    }
     var title: String {
         switch self {
         case .app: "应用"
         case .web: "网页"
-        case .search: "拼接关键词"
+        case .search: "搜索"
         case .folder: "文件夹"
         }
     }
@@ -29,7 +37,7 @@ struct AliasItem: Codable, Identifiable, Equatable {
     func validate() throws {
         guard !name.trimmed.isEmpty, !normalizedAlias.isEmpty,
               !normalizedAlias.contains(where: { $0.isWhitespace }) else {
-            throw KeyGoError("请输入名称和不含空格的别名。")
+            throw KeyGoError("请输入名称和不含空格的指令。")
         }
         switch kind {
         case .app:
@@ -40,7 +48,7 @@ struct AliasItem: Codable, Identifiable, Equatable {
             _ = try searchURL("测试")
             _ = try webURL(homeURL)
         case .folder:
-            guard !target.trimmed.isEmpty else { throw KeyGoError("请选择一个文件夹。") }
+            guard target.hasPrefix("/") else { throw KeyGoError("请选择一个文件夹。") }
         }
     }
 
@@ -100,8 +108,8 @@ enum SearchProvider: String, Codable, CaseIterable, Identifiable {
 
     var preset: (name: String, alias: String, template: String, home: String) {
         switch self {
-        case .baidu: ("百度", "bd", "https://www.baidu.com/s?wd={query}", "https://www.baidu.com/")
-        case .jd: ("京东", "jd", "https://search.jd.com/Search?keyword={query}", "https://www.jd.com/")
+        case .baidu: ("百度", "b", "https://www.baidu.com/s?wd={query}", "https://www.baidu.com/")
+        case .jd: ("京东", "j", "https://search.jd.com/Search?keyword={query}", "https://www.jd.com/")
         case .taobao: ("淘宝", "tb", "https://s.taobao.com/search?q={query}", "https://www.taobao.com/")
         case .google: ("Google", "g", "https://www.google.com/search?q={query}", "https://www.google.com/")
         case .github: ("GitHub", "gh", "https://github.com/search?q={query}", "https://github.com/")
@@ -131,6 +139,10 @@ struct Configuration: Codable {
         guard let defaultSearchProvider, SearchProvider.defaultOptions.contains(defaultSearchProvider) else { return .baidu }
         return defaultSearchProvider
     }
+    var folderPaths: [String]?
+    var savedFolderPaths: [String]?
+    var configuredRoots: Set<String> { FolderScope.paths(folderPaths ?? ["~"]) }
+    var searchRoots: [String] { FolderScope.merged(configuredRoots).sorted() }
     var searchFolders: Bool?
     var effectiveSearchFolders: Bool { searchFolders ?? true }
     var launchAtLogin = false
@@ -138,14 +150,17 @@ struct Configuration: Codable {
     var showDockIcon = false
 
     static func defaults() -> Self {
-        let google = AliasItem(name: "Google", alias: "g", kind: .search,
-                               target: "https://www.google.com/search?q={query}",
-                               homeURL: "https://www.google.com/")
-        return Configuration(aliases: [
-            AliasItem(name: "Google Chrome", alias: "c", kind: .app, target: "com.google.Chrome"),
-            AliasItem(name: "GitHub", alias: "gh", target: "https://github.com/"),
-            google
-        ])
+        func search(_ provider: SearchProvider, alias: String? = nil) -> AliasItem {
+            let preset = provider.preset
+            return AliasItem(name: preset.name, alias: alias ?? preset.alias,
+                             kind: .search, target: preset.template, homeURL: preset.home)
+        }
+        let commands = [
+            search(.baidu), search(.google), search(.github), search(.jd),
+            search(.taobao), search(.taobao, alias: "t"),
+            AliasItem(name: "Google Chrome", alias: "c", kind: .app, target: "com.google.Chrome")
+        ]
+        return Configuration(aliases: commands, defaultSearchProvider: .baidu)
     }
 
     struct Match {
@@ -305,5 +320,46 @@ func webURL(_ raw: String) throws -> URL {
         var current = value
         current.schemaVersion = Configuration.currentVersion
         configuration = current
+    }
+}
+
+/// Only successful choices are kept. Search commands use the alias alone.
+struct LaunchHistory {
+    private struct Choice: Codable {
+        let input: String
+        let target: String
+        let date: Date
+    }
+    private let defaults: UserDefaults
+    private let key = "launchChoices"
+    private var choices: [Choice]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        choices = defaults.data(forKey: key).flatMap {
+            try? JSONDecoder().decode([Choice].self, from: $0)
+        } ?? []
+    }
+
+    mutating func record(_ input: String, target: String) {
+        choices.append(Choice(input: input.trimmed.lowercased(), target: target, date: Date()))
+        choices = Array(choices.suffix(500))
+        defaults.set(try? JSONEncoder().encode(choices), forKey: key)
+    }
+
+    func scores(for input: String) -> [String: Double] {
+        let query = input.trimmed.lowercased()
+        let now = Date()
+        var scores: [String: Double] = [:]
+        for choice in choices where choice.input == query {
+            let days = max(0, now.timeIntervalSince(choice.date)) / 86400
+            scores[choice.target, default: 0] += pow(0.5, days / 14)
+        }
+        return scores
+    }
+
+    mutating func clear() {
+        choices.removeAll()
+        defaults.removeObject(forKey: key)
     }
 }

@@ -40,7 +40,23 @@ import SwiftUI
     private var recentAliases = (UserDefaults.standard.stringArray(forKey: "recentAliases") ?? [])
         .compactMap { UUID(uuidString: $0) }
 
-    private func recordLaunch(_ id: UUID) {
+    private var history = LaunchHistory()
+    private var smartRanking: Bool { UserDefaults.standard.object(forKey: "smartRanking") as? Bool ?? true }
+
+    func clearRanking() {
+        history.clear()
+        recentAliases.removeAll()
+        UserDefaults.standard.removeObject(forKey: "recentAliases")
+    }
+
+    private func recordLaunch(_ item: AliasItem, input: String?) {
+        guard smartRanking else { return }
+        let id = item.id
+        if store.configuration.aliases.contains(where: { $0.id == id }) {
+            history.record(item.normalizedAlias, target: id.uuidString)
+        } else if let input, item.kind == .app || item.kind == .folder {
+            history.record(input, target: item.target)
+        }
         let existingIDs = Set(store.configuration.aliases.map(\.id))
         guard existingIDs.contains(id) else { return }
         recentAliases.removeAll { $0 == id || !existingIDs.contains($0) }
@@ -196,7 +212,7 @@ import SwiftUI
         hotkeyErrors = [:]
         for binding in config.hotkeys where binding.enabled {
             guard let alias = config.aliases.first(where: { $0.id == binding.targetAliasID && $0.enabled }) else {
-                hotkeyErrors[binding.id] = "对应的别名已停用或删除。"
+                hotkeyErrors[binding.id] = "对应的指令已停用或删除。"
                 continue
             }
             hotkeyErrors[binding.id] = hotkeys.register(binding.shortcut) { [weak self] in
@@ -262,15 +278,20 @@ import SwiftUI
             return LauncherSearchOutcome(matches: [], searchingFolders: false)
         }
         let config = store.configuration
-        let aliases = config.matches(query, recent: recentAliases, preferred: preferred)
+        let aliases = config.matches(query, recent: smartRanking ? recentAliases : [], preferred: preferred)
         if !aliases.isEmpty {
             folderSearch.reset()
-            return LauncherSearchOutcome(matches: aliases, searchingFolders: false)
+            let scores = smartRanking ? history.scores(for: aliases[0].item.normalizedAlias) : [:]
+            let ordered = aliases.sorted {
+                if $0.item.id == preferred || $1.item.id == preferred { return $1.item.id != preferred }
+                return scores[$0.item.id.uuidString, default: 0] > scores[$1.item.id.uuidString, default: 0]
+            }
+            return LauncherSearchOutcome(matches: ordered, searchingFolders: false)
         }
 
         let foldersEnabled = config.effectiveSearchFolders
         if foldersEnabled {
-            folderSearch.search(query)
+            folderSearch.search(query, roots: config.searchRoots)
         } else {
             folderSearch.reset()
         }
@@ -310,8 +331,12 @@ import SwiftUI
             combined.append(RankedMatch(rank: folder.rank, kindPriority: 1, depth: folder.depth, match: match))
         }
 
+        let scores = smartRanking ? history.scores(for: query) : [:]
         combined.sort {
             if $0.rank != $1.rank { return $0.rank < $1.rank }
+            let left = scores[$0.match.item.target, default: 0]
+            let right = scores[$1.match.item.target, default: 0]
+            if left != right { return left > right }
             if $0.kindPriority != $1.kindPriority { return $0.kindPriority < $1.kindPriority }
             if $0.depth != $1.depth { return $0.depth < $1.depth }
             let order = $0.match.item.name.localizedStandardCompare($1.match.item.name)
@@ -344,14 +369,14 @@ import SwiftUI
                 ?? LauncherSearchOutcome(matches: [], searchingFolders: false)
         }
         panel.onSettings = { [weak self] in self?.showSettings() }
-        panel.onSubmit = { [weak self] match in
-            self?.execute(match.item, query: match.query, fromPanel: true)
+        panel.onSubmit = { [weak self] match, input in
+            self?.execute(match.item, query: match.query, fromPanel: true, input: input)
         }
         self.panel = panel
         return panel
     }
 
-    private func execute(_ alias: AliasItem, query: String?, fromPanel: Bool) {
+    private func execute(_ alias: AliasItem, query: String?, fromPanel: Bool, input: String? = nil) {
         guard !opening else { return }
         opening = true
         Task {
@@ -366,7 +391,7 @@ import SwiftUI
                     }
                     if fromPanel { panel?.dismiss() }
                     _ = try await workspace.openApplication(at: application, configuration: .init())
-                    recordLaunch(alias.id)
+                    recordLaunch(alias, input: input)
                     return
                 }
 
@@ -379,7 +404,7 @@ import SwiftUI
                     }
                     if fromPanel { panel?.dismiss() }
                     _ = try await workspace.open(folder, configuration: .init())
-                    recordLaunch(alias.id)
+                    recordLaunch(alias, input: input)
                     return
                 }
 
@@ -401,7 +426,7 @@ import SwiftUI
                 } else {
                     _ = try await workspace.open(url, configuration: .init())
                 }
-                recordLaunch(alias.id)
+                recordLaunch(alias, input: input)
             } catch {
                 if fromPanel, panel?.isVisible == true {
                     panel?.showError(error.localizedDescription)
