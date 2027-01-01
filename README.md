@@ -22,7 +22,7 @@
 - **输入法自动切换**：唤醒搜索框默认切换为英文输入，也可在设置中切换为中文。
 - **纯本地存储与迁移**：全部配置保存在 `~/Library/Application Support/KeyGo/Settings.json`，支持 JSON 导入导出（导入前自动备份）以及基于 Sparkle 的应用内检查更新。
 
-![KeyGo 三栏设置窗口](docs/screenshots/settings.png)
+![KeyGo 自定义指令设置窗口](docs/screenshots/settings.png)
 
 ## 从源码构建
 
